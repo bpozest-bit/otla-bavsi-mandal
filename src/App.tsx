@@ -6,7 +6,6 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
 } from 'firebase/firestore';
 import {
@@ -87,6 +86,7 @@ export default function App() {
   const [donations, setDonations] = useState<Donation[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // 1. Auth Readiness Gate
   useEffect(() => {
@@ -141,6 +141,16 @@ export default function App() {
   // 2. Real-Time Firestore Listeners (Strictly gated on authenticated & unlocked session)
   useEffect(() => {
     if (!authReady || !firebaseUser || !session) return;
+    setSyncError(null);
+
+    const reportSnapshotError = (err: unknown, op: OperationType, path: string) => {
+      try {
+        handleFirestoreError(err, op, path);
+      } catch (wrapped) {
+        const msg = wrapped instanceof Error ? wrapped.message : String(err);
+        setSyncError(`डेटा लोड करने में समस्या (${path}): ${msg}`);
+      }
+    };
 
     const unsubConfig = onSnapshot(
       doc(db, 'settings', 'app_config'),
@@ -154,7 +164,7 @@ export default function App() {
           });
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, 'settings/app_config')
+      (err) => reportSnapshotError(err, OperationType.GET, 'settings/app_config')
     );
 
     const unsubSeed = onSnapshot(
@@ -162,15 +172,20 @@ export default function App() {
       (snap) => {
         setIsSeeded(snap.exists() && snap.data()?.seeded === true);
       },
-      (err) => handleFirestoreError(err, OperationType.GET, 'settings/seed_status')
+      (err) => reportSnapshotError(err, OperationType.GET, 'settings/seed_status')
     );
 
     const unsubMembers = onSnapshot(
-      query(collection(db, 'members'), orderBy('name', 'asc'), limit(500)),
+      query(collection(db, 'members'), limit(500)),
       (snap) => {
-        setMembers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Member, 'id'>) })));
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Member, 'id'>),
+        }));
+        list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'hi'));
+        setMembers(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'members')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'members')
     );
 
     const unsubContribs = onSnapshot(
@@ -180,37 +195,47 @@ export default function App() {
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Contribution, 'id'>) }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contributions')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'contributions')
     );
 
     const unsubDonations = onSnapshot(
-      query(collection(db, 'donations'), orderBy('createdAt', 'desc'), limit(500)),
+      query(collection(db, 'donations'), limit(500)),
       (snap) => {
-        setDonations(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Donation, 'id'>) }))
-        );
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Donation, 'id'>),
+        }));
+        list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        setDonations(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'donations')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'donations')
     );
 
     const unsubExpenses = onSnapshot(
-      query(collection(db, 'expenses'), orderBy('createdAt', 'desc'), limit(500)),
+      query(collection(db, 'expenses'), limit(500)),
       (snap) => {
-        setExpenses(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Expense, 'id'>) }))
-        );
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Expense, 'id'>),
+        }));
+        list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        setExpenses(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'expenses')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'expenses')
     );
 
     const unsubNotices = onSnapshot(
-      query(collection(db, 'notices'), orderBy('createdAt', 'desc'), limit(100)),
+      query(collection(db, 'notices'), limit(100)),
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Notice, 'id'>) }));
-        list.sort((a, b) => Number(b.isPinned) - Number(a.isPinned));
+        list.sort((a, b) => {
+          const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+          if (pinDiff !== 0) return pinDiff;
+          return (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0);
+        });
         setNotices(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'notices')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'notices')
     );
 
     return () => {
@@ -374,6 +399,19 @@ export default function App() {
             </button>
           )}
         </div>
+
+        {syncError && (
+          <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm font-medium text-[#B91C1C] flex items-center justify-between gap-2">
+            <span className="break-words">{syncError}</span>
+            <button
+              type="button"
+              onClick={() => setSyncError(null)}
+              className="px-2.5 py-1 rounded-lg bg-white border border-red-200 text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              बंद करें
+            </button>
+          </div>
+        )}
 
         {activeTab === 'dashboard' && (
           <DashboardTab

@@ -228,7 +228,7 @@ service cloud.firestore {
 
     match /members/{memberId} {
       allow get: if isValidId(memberId) && isRegisteredMember();
-      allow list: if isRegisteredMember() && resource.data.name is string;
+      allow list: if isRegisteredMember();
       allow create: if isAdmin() && isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'village', 'role', 'isActive', 'joinedDate', 'photoUrl', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(memberId);
@@ -244,7 +244,7 @@ service cloud.firestore {
 
     match /member_lookup/{mobileHash} {
       allow get: if isVerifiedUser() && isValidMobileHash(mobileHash);
-      allow list: if isAdmin() && resource.data.memberId is string;
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
       allow update: if isAdmin() && isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'name', 'role', 'isActive', 'updatedAt']);
       allow delete: if isAdmin() && isValidMobileHash(mobileHash);
@@ -252,7 +252,7 @@ service cloud.firestore {
 
     match /user_sessions/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin() && resource.data.uid is string;
+      allow list: if isAdmin();
       allow create: if isValidId(uid) && isVerifiedUser() && (isOwner(uid) || isAdmin()) && isValidUserSession(incoming()) && incoming().verifiedAt == request.time && (incoming().role == 'member' || isAdmin()) && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.isActive == true && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.memberId == incoming().memberId;
       allow update: if isValidId(uid) && isVerifiedUser() && (isOwner(uid) || isAdmin()) && isValidUserSession(incoming()) && incoming().verifiedAt == request.time && (incoming().role == 'member' || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'mobileHash', 'role', 'verifiedAt']) && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.isActive == true && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.memberId == incoming().memberId;
       allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
@@ -260,7 +260,7 @@ service cloud.firestore {
 
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin() && resource.data.uid is string;
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().createdAt == request.time && incoming().addedBy == request.auth.uid;
       allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt && incoming().addedBy == existing().addedBy && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name']);
       allow delete: if isAdmin() && isValidId(uid);
@@ -268,7 +268,7 @@ service cloud.firestore {
 
     match /contributions/{contributionId} {
       allow get: if isValidId(contributionId) && isRegisteredMember();
-      allow list: if isRegisteredMember() && resource.data.monthKey is string;
+      allow list: if isRegisteredMember();
       allow create: if isAdmin() && isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
       allow update: if isAdmin() && isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == existing().createdAt && incoming().memberId == existing().memberId && incoming().monthKey == existing().monthKey && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'village', 'amount', 'status', 'paymentMode', 'paymentDate', 'receiverName', 'notes', 'updatedBy', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(contributionId);
@@ -276,7 +276,7 @@ service cloud.firestore {
 
     match /donations/{donationId} {
       allow get: if isValidId(donationId) && isRegisteredMember();
-      allow list: if isRegisteredMember() && resource.data.donationType in ['money', 'item'];
+      allow list: if isRegisteredMember();
       allow create: if isAdmin() && isValidId(donationId) && isValidDonation(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(donationId) && isValidDonation(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['donationType', 'donorName', 'village', 'amount', 'paymentMode', 'purpose', 'itemName', 'itemQuantity', 'date', 'monthKey', 'photoUrl', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(donationId);
@@ -291,7 +291,7 @@ service cloud.firestore {
 
     match /expenses/{expenseId} {
       allow get: if isValidId(expenseId) && isRegisteredMember();
-      allow list: if isRegisteredMember() && resource.data.monthKey is string;
+      allow list: if isRegisteredMember();
       allow create: if isAdmin() && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'paymentMode', 'date', 'monthKey', 'notes', 'billPhotoUrl', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(expenseId);
@@ -299,7 +299,7 @@ service cloud.firestore {
 
     match /notices/{noticeId} {
       allow get: if isValidId(noticeId) && isRegisteredMember();
-      allow list: if isRegisteredMember() && resource.data.title is string;
+      allow list: if isRegisteredMember();
       allow create: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'eventDate', 'category', 'isPinned', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(noticeId);
