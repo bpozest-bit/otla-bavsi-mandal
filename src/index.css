@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-cream: #FFFBEB;
+    --surface-card: #FFFFFF;
+    --surface-warm: #FEF9E7;
+    --crimson: #B91C1C;
+    --crimson-dark: #991B1B;
+    --navy: #1E3A8A;
+    --navy-dark: #172554;
+    --gold: #D4AF37;
+    --yellow: #FACC15;
+  }
+
+  body {
+    font-family: 'Noto Sans Devanagari', 'Outfit', system-ui, -apple-system, sans-serif;
+    background-color: #FFFBEB;
+    color: #1C1917;
+  }
+
+  .font-display {
+    font-family: 'Outfit', 'Noto Sans Devanagari', sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', 'Noto Sans Devanagari', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

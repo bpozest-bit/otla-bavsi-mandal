@@ -1,0 +1,6 @@
+{
+  "name": "Otla Bavsi Mitra Mandal Nayagaon",
+  "description": "Community management web and mobile app for ओटला बावसी मित्र मंडल पाटीदार, नयागांव featuring live fund tracking, monthly ₹201 contributions, special donations, expenses, statements, and donation banner maker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
