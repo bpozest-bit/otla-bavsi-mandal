@@ -30,6 +30,7 @@ import { ExpensesTab } from './components/ExpensesTab';
 import { MembersAndSettingsTab } from './components/MembersAndSettingsTab';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ShareAppButton } from './components/ShareAppButton';
 import { StatementsTab } from './components/StatementsTab';
 import {
   auth,
@@ -429,12 +430,12 @@ export default function App() {
     <div className="min-h-screen bg-[#FFFBEB] text-[#1C1917] pb-20 md:pb-8">
       {/* Top Navigation Bar (3-zone contract) */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#D4AF37]/60 shadow-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className="text-base sm:text-lg font-extrabold tracking-tight text-[#B91C1C] whitespace-nowrap shrink-0 cursor-pointer"
+            className="text-sm sm:text-lg font-extrabold tracking-tight text-[#B91C1C] truncate min-w-0 cursor-pointer text-left"
           >
             ॐ ओटला बावसी मित्र मंडल
           </button>
@@ -457,9 +458,10 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: PWA Install + Role / Sign-Out Action */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: PWA Install + Share + Role / Sign-Out Action */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
+            <ShareAppButton variant="header" />
 
             {isAdmin && (
               <button

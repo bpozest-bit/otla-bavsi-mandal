@@ -29,6 +29,7 @@ import {
   makeSafeId,
   sha256Hex,
 } from '../utils/helpers';
+import { ShareAppButton } from './ShareAppButton';
 
 interface MembersAndSettingsTabProps {
   isAdmin: boolean;
@@ -301,26 +302,29 @@ export const MembersAndSettingsTab: React.FC<MembersAndSettingsTabProps> = ({
             </p>
           </div>
 
-          {isAdmin && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={openSettings}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#172554] hover:bg-stone-50 cursor-pointer whitespace-nowrap"
-              >
-                <Settings className="w-4 h-4" />
-                ऐप सेटिंग्स / पिन
-              </button>
-              <button
-                type="button"
-                onClick={openAddMember}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B91C1C] text-white text-xs sm:text-sm font-semibold hover:bg-[#991B1B] cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                नया सदस्य जोड़ें
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <ShareAppButton variant="menu" />
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={openSettings}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#172554] hover:bg-stone-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Settings className="w-4 h-4" />
+                  ऐप सेटिंग्स / पिन
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddMember}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B91C1C] text-white text-xs sm:text-sm font-semibold hover:bg-[#991B1B] cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  नया सदस्य जोड़ें
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="relative">
@@ -648,6 +652,11 @@ export const MembersAndSettingsTab: React.FC<MembersAndSettingsTabProps> = ({
               {settingsMsg && (
                 <p className="text-xs font-semibold text-[#B91C1C]">{settingsMsg}</p>
               )}
+
+              <div className="pt-1 border-t border-stone-200 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-stone-600">सदस्यों को लिंक भेजें:</span>
+                <ShareAppButton variant="menu" />
+              </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
