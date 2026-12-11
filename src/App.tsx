@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { getRedirectResult, onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -33,9 +32,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShareAppButton } from './components/ShareAppButton';
 import { StatementsTab } from './components/StatementsTab';
 import {
-  auth,
-  authPersistenceReady,
-  BOOTSTRAPPED_ADMIN_EMAIL,
+  BOOTSTRAPPED_ADMIN_MOBILE,
   db,
   handleFirestoreError,
   OperationType,
@@ -51,7 +48,7 @@ import {
   Notice,
   UserRole,
 } from './types';
-import { DEFAULT_HERO_BANNER } from './utils/helpers';
+import { DEFAULT_HERO_BANNER, normalizeMobile, sha256Hex } from './utils/helpers';
 
 const DEFAULT_APP_CONFIG: AppConfig = {
   mandalName: 'ओटला बावसी मित्र मंडल पाटीदार, नयागांव',
@@ -63,11 +60,13 @@ const DEFAULT_APP_CONFIG: AppConfig = {
   heroBannerUrl: DEFAULT_HERO_BANNER,
 };
 
+const DIRECT_SESSION_KEY = 'obmm_direct_session_v1';
+
 interface UnlockedSession {
   role: UserRole;
   memberId: string;
   memberName: string;
-  mobile?: string;
+  mobile: string;
 }
 
 function safeReadStorage(key: string): string | null {
@@ -96,11 +95,7 @@ function safeRemoveStorage(key: string): void {
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [isAuthorizedAdminAccount, setIsAuthorizedAdminAccount] = useState(false);
   const [session, setSession] = useState<UnlockedSession | null>(null);
-  const [checkingExistingSession, setCheckingExistingSession] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [bannerPrefill, setBannerPrefill] = useState<BannerPrefill | null>(null);
@@ -115,137 +110,88 @@ export default function App() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  // 1. Auth Readiness Gate (with browserLocalPersistence + getRedirectResult for mobile PWA)
+  // 1. Restore Saved Mobile Session from localStorage & Re-verify in background
   useEffect(() => {
     let active = true;
-    let unsubscribeAuth: (() => void) | undefined;
 
-    const initAuth = async () => {
-      await authPersistenceReady;
-      try {
-        const redirectResult = await getRedirectResult(auth);
-        if (active && redirectResult?.user) {
-          setAuthError(null);
-        }
-      } catch (err: unknown) {
-        if (active) {
-          const code = (err as { code?: string })?.code || '';
-          if (code === 'auth/unauthorized-domain') {
-            setAuthError(
-              'यह डोमेन Firebase Authorized Domains में जुड़ा नहीं है। कृपया Firebase Console में इस डोमेन को जोड़ें।'
-            );
-          } else if (
-            code !== 'auth/popup-closed-by-user' &&
-            code !== 'auth/cancelled-popup-request'
-          ) {
-            setAuthError(
-              err instanceof Error ? `Google साइन-इन त्रुटि: ${err.message}` : 'साइन-इन विफल रहा।'
-            );
-          }
-        }
+    const restoreSession = async () => {
+      const raw = safeReadStorage(DIRECT_SESSION_KEY);
+      if (!raw) {
+        if (active) setAuthReady(true);
+        return;
       }
 
-      if (!active) return;
-
-      unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-        if (!active) return;
-        setFirebaseUser(user);
-        if (!user || !user.emailVerified) {
-          setIsAuthorizedAdminAccount(false);
-          setSession(null);
-          setAuthReady(true);
+      try {
+        const parsed = JSON.parse(raw) as Partial<UnlockedSession>;
+        const cleanedMobile = normalizeMobile(parsed.mobile || '');
+        if (
+          !parsed.memberId ||
+          !parsed.memberName ||
+          (parsed.role !== 'admin' && parsed.role !== 'member') ||
+          cleanedMobile.length !== 10
+        ) {
+          safeRemoveStorage(DIRECT_SESSION_KEY);
+          if (active) setAuthReady(true);
           return;
         }
 
-        setAuthError(null);
-        setCheckingExistingSession(true);
-        try {
-          const isBootstrapped = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
-          let isListedAdmin = false;
-          if (!isBootstrapped) {
-            try {
-              const admSnap = await getDoc(doc(db, 'admins', user.uid));
-              isListedAdmin = admSnap.exists();
-            } catch {
-              isListedAdmin = false;
-            }
-          }
-          const authorizedAdmin = isBootstrapped || isListedAdmin;
-          if (!active) return;
-          setIsAuthorizedAdminAccount(authorizedAdmin);
+        const restored: UnlockedSession = {
+          role: parsed.role,
+          memberId: parsed.memberId,
+          memberName: parsed.memberName,
+          mobile: cleanedMobile,
+        };
 
-          const adminUnlockedFlag = safeReadStorage(`obmm_admin_unlocked_${user.uid}`) === '1';
-          if (authorizedAdmin && adminUnlockedFlag) {
-            const adminSession: UnlockedSession = {
-              role: 'admin',
-              memberId: 'admin_root',
-              memberName: user.displayName || 'मंडल एडमिन (धूलजी पाटीदार)',
-            };
-            safeWriteStorage(`obmm_session_${user.uid}`, JSON.stringify(adminSession));
-            if (active) setSession(adminSession);
-            return;
-          }
-
-          // Restore verified member session if present
-          try {
-            const sessSnap = await getDoc(doc(db, 'user_sessions', user.uid));
-            if (sessSnap.exists()) {
-              const sData = sessSnap.data();
-              const lookupSnap = await getDoc(
-                doc(db, 'member_lookup', String(sData.mobileHash || ''))
-              );
-              if (lookupSnap.exists() && lookupSnap.data().isActive === true) {
-                const memberSession: UnlockedSession = {
-                  role: 'member',
-                  memberId: String(lookupSnap.data().memberId),
-                  memberName: String(lookupSnap.data().name),
-                };
-                safeWriteStorage(`obmm_session_${user.uid}`, JSON.stringify(memberSession));
-                if (active) setSession(memberSession);
-                return;
-              } else {
-                safeRemoveStorage(`obmm_session_${user.uid}`);
-              }
-            }
-          } catch {
-            // Offline fallback when mobile PWA reloads without network
-            const cachedRaw = safeReadStorage(`obmm_session_${user.uid}`);
-            if (cachedRaw) {
-              try {
-                const parsed = JSON.parse(cachedRaw) as UnlockedSession;
-                if (
-                  parsed &&
-                  parsed.memberId &&
-                  (parsed.role === 'member' || (parsed.role === 'admin' && adminUnlockedFlag))
-                ) {
-                  if (active) setSession(parsed);
-                  return;
-                }
-              } catch {
-                // Ignore invalid cache
-              }
-            }
-          }
-        } finally {
-          if (active) {
-            setCheckingExistingSession(false);
-            setAuthReady(true);
-          }
+        if (active) {
+          setSession(restored);
+          setAuthReady(true);
         }
-      });
+
+        // Background check against Firestore when online
+        try {
+          const mobileHash = await sha256Hex(cleanedMobile);
+          const lookupSnap = await getDoc(doc(db, 'member_lookup', mobileHash));
+          if (!active) return;
+
+          const isBootstrappedAdmin = cleanedMobile === BOOTSTRAPPED_ADMIN_MOBILE;
+          if (!isBootstrappedAdmin && !lookupSnap.metadata.fromCache) {
+            if (!lookupSnap.exists() || lookupSnap.data().isActive !== true) {
+              safeRemoveStorage(DIRECT_SESSION_KEY);
+              setSession(null);
+              return;
+            }
+          }
+
+          if (lookupSnap.exists()) {
+            const data = lookupSnap.data();
+            const updatedSession: UnlockedSession = {
+              role: restored.role === 'admin' && (isBootstrappedAdmin || data.role === 'admin') ? 'admin' : 'member',
+              memberId: String(data.memberId || restored.memberId),
+              memberName: String(data.name || restored.memberName),
+              mobile: cleanedMobile,
+            };
+            safeWriteStorage(DIRECT_SESSION_KEY, JSON.stringify(updatedSession));
+            setSession(updatedSession);
+          }
+        } catch {
+          // Keep cached session if offline
+        }
+      } catch {
+        safeRemoveStorage(DIRECT_SESSION_KEY);
+        if (active) setAuthReady(true);
+      }
     };
 
-    void initAuth();
+    void restoreSession();
 
     return () => {
       active = false;
-      unsubscribeAuth?.();
     };
   }, []);
 
-  // 2. Real-Time Firestore Listeners (Strictly gated on authenticated & unlocked session)
+  // 2. Real-Time Firestore Listeners (Strictly gated on unlocked session)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !session) return;
+    if (!authReady || !session) return;
     setSyncError(null);
 
     const reportSnapshotError = (err: unknown, op: OperationType, path: string) => {
@@ -352,35 +298,22 @@ export default function App() {
       unsubExpenses();
       unsubNotices();
     };
-  }, [authReady, firebaseUser, session]);
+  }, [authReady, session]);
 
-  const handleLogout = async () => {
-    if (firebaseUser) {
-      safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
-      safeRemoveStorage(`obmm_session_${firebaseUser.uid}`);
-    }
+  const handleLogout = () => {
+    safeRemoveStorage(DIRECT_SESSION_KEY);
     setSession(null);
     setActiveTab('dashboard');
-    await signOut(auth);
   };
 
   const handleSwitchRoleLock = () => {
-    if (firebaseUser) {
-      safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
-    }
+    safeRemoveStorage(DIRECT_SESSION_KEY);
     setSession(null);
     setActiveTab('dashboard');
   };
 
   const handleUnlockSession = (newSession: UnlockedSession) => {
-    if (firebaseUser) {
-      safeWriteStorage(`obmm_session_${firebaseUser.uid}`, JSON.stringify(newSession));
-      if (newSession.role === 'admin') {
-        safeWriteStorage(`obmm_admin_unlocked_${firebaseUser.uid}`, '1');
-      } else {
-        safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
-      }
-    }
+    safeWriteStorage(DIRECT_SESSION_KEY, JSON.stringify(newSession));
     setSession(newSession);
   };
 
@@ -389,7 +322,7 @@ export default function App() {
     setActiveTab('banner');
   };
 
-  if (!authReady || checkingExistingSession) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-[#FFFBEB] flex flex-col items-center justify-center gap-3 p-4">
         <Loader2 className="w-8 h-8 animate-spin text-[#B91C1C]" />
@@ -400,15 +333,10 @@ export default function App() {
     );
   }
 
-  if (!firebaseUser || !session) {
+  if (!session) {
     return (
       <>
-        <AuthGate
-          firebaseUser={firebaseUser}
-          isAuthorizedAdminAccount={isAuthorizedAdminAccount}
-          externalError={authError}
-          onUnlockSession={handleUnlockSession}
-        />
+        <AuthGate onUnlockSession={handleUnlockSession} />
         <OfflineIndicator />
       </>
     );
@@ -515,15 +443,6 @@ export default function App() {
             स्वागत है, <strong className="text-[#172554]">{session.memberName}</strong> ·{' '}
             {isAdmin ? 'पूर्ण एडमिन अधिकार (Admin Mode)' : 'सदस्य दृश्य मोड (View-Only + बैनर मेकर)'}
           </span>
-          {isAuthorizedAdminAccount && !isAdmin && (
-            <button
-              type="button"
-              onClick={handleSwitchRoleLock}
-              className="text-[#B91C1C] font-semibold underline cursor-pointer"
-            >
-              एडमिन पिन से अनलॉक करें
-            </button>
-          )}
         </div>
 
         {syncError && (
@@ -543,7 +462,7 @@ export default function App() {
           <DashboardTab
             appConfig={appConfig}
             isAdmin={isAdmin}
-            adminUid={firebaseUser.uid}
+            adminUid={session.memberId}
             members={members}
             contributions={contributions}
             donations={donations}
@@ -557,7 +476,7 @@ export default function App() {
         {activeTab === 'contributions' && (
           <ContributionsTab
             isAdmin={isAdmin}
-            adminUid={firebaseUser.uid}
+            adminUid={session.memberId}
             appConfig={appConfig}
             members={members}
             contributions={contributions}
@@ -567,7 +486,7 @@ export default function App() {
         {activeTab === 'donations' && (
           <DonationsTab
             isAdmin={isAdmin}
-            adminUid={firebaseUser.uid}
+            adminUid={session.memberId}
             appConfig={appConfig}
             donations={donations}
             onCreateThankYouBanner={handleCreateThankYouBanner}
@@ -577,7 +496,7 @@ export default function App() {
         {activeTab === 'expenses' && (
           <ExpensesTab
             isAdmin={isAdmin}
-            adminUid={firebaseUser.uid}
+            adminUid={session.memberId}
             expenses={expenses}
           />
         )}

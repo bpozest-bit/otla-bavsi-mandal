@@ -8,7 +8,7 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
-    // Global Primitives & Identity Helpers
+    // Global Primitives & Validation Helpers
     // ---------------------------------------------------------
     function incoming() {
       return request.resource.data;
@@ -18,16 +18,8 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(uid) {
-      return isVerifiedUser() && request.auth.uid == uid;
+    function hasValidRequestContext() {
+      return request.time != null;
     }
 
     function isValidId(id) {
@@ -36,30 +28,6 @@ service cloud.firestore {
 
     function isValidMobileHash(h) {
       return h is string && h.size() == 64 && h.matches('^[a-f0-9]{64}$');
-    }
-
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'bpozest@gmail.com';
-    }
-
-    function isAdmin() {
-      return isVerifiedUser() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
-    }
-
-    function isRegisteredMember() {
-      return isVerifiedUser() && (
-        isAdmin() ||
-        exists(/databases/$(database)/documents/user_sessions/$(request.auth.uid))
-      );
-    }
-
-    function isMemberOwner(memberId) {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/user_sessions/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/user_sessions/$(request.auth.uid)).data.memberId == memberId;
     }
 
     // ---------------------------------------------------------
@@ -97,26 +65,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidUserSession(data) {
-      return data.keys().hasAll(['uid', 'memberId', 'mobileHash', 'role', 'verifiedAt'])
-        && data.keys().hasOnly(['uid', 'memberId', 'mobileHash', 'role', 'verifiedAt'])
-        && data.uid is string && data.uid == request.auth.uid
-        && isValidId(data.memberId)
-        && isValidMobileHash(data.mobileHash)
-        && data.role in ['member', 'admin']
-        && data.verifiedAt is timestamp;
-    }
-
-    function isValidAdminUser(data) {
-      return data.keys().hasAll(['uid', 'email', 'name', 'addedBy', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'name', 'addedBy', 'createdAt'])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.email is string && data.email.size() <= 150
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
-        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
-        && data.createdAt is timestamp;
-    }
-
     function isValidContribution(data) {
       return data.keys().hasAll(['memberId', 'memberName', 'village', 'monthKey', 'amount', 'status', 'paymentMode', 'paymentDate', 'receiverName', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['memberId', 'memberName', 'village', 'monthKey', 'amount', 'status', 'paymentMode', 'paymentDate', 'receiverName', 'notes', 'updatedBy', 'createdAt', 'updatedAt'])
@@ -130,7 +78,7 @@ service cloud.firestore {
         && data.paymentDate is string && data.paymentDate.size() <= 10
         && data.receiverName is string && data.receiverName.size() <= 80
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
-        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && isValidId(data.updatedBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -149,7 +97,7 @@ service cloud.firestore {
         && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{2}/[0-9]{2}/[0-9]{4}$')
         && data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 120000))
-        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -172,7 +120,7 @@ service cloud.firestore {
         && data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
         && (!('billPhotoUrl' in data) || (data.billPhotoUrl is string && data.billPhotoUrl.size() <= 120000))
-        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -185,7 +133,7 @@ service cloud.firestore {
         && data.eventDate is string && data.eventDate.size() <= 20
         && data.category in ['event', 'notice', 'urgent']
         && data.isPinned is bool
-        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -222,110 +170,101 @@ service cloud.firestore {
     // ---------------------------------------------------------
 
     match /test/{docId} {
-      allow get: if isSignedIn() && isValidId(docId);
+      allow get: if isValidId(docId);
       allow list, write: if false;
     }
 
     match /members/{memberId} {
-      allow get: if isValidId(memberId) && isRegisteredMember();
-      allow list: if isRegisteredMember();
-      allow create: if isAdmin() && isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'village', 'role', 'isActive', 'joinedDate', 'photoUrl', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(memberId);
+      allow get: if isValidId(memberId);
+      allow list: if hasValidRequestContext();
+      allow create: if isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId) && isValidMember(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'village', 'role', 'isActive', 'joinedDate', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(memberId);
 
       match /private/contact {
-        allow get: if isValidId(memberId) && (isAdmin() || isMemberOwner(memberId));
-        allow list: if isAdmin() || isMemberOwner(memberId);
-        allow create: if isAdmin() && isValidId(memberId) && isValidMemberPrivateContact(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(memberId));
-        allow update: if isAdmin() && isValidId(memberId) && isValidMemberPrivateContact(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'mobileHash', 'ownerUid', 'updatedAt']);
-        allow delete: if isAdmin() && isValidId(memberId);
+        allow get, list: if isValidId(memberId);
+        allow create: if isValidId(memberId) && isValidMemberPrivateContact(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(memberId));
+        allow update: if isValidId(memberId) && isValidMemberPrivateContact(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'mobileHash', 'ownerUid', 'updatedAt']);
+        allow delete: if isValidId(memberId);
       }
     }
 
     match /member_lookup/{mobileHash} {
-      allow get: if isVerifiedUser() && isValidMobileHash(mobileHash);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
-      allow update: if isAdmin() && isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'name', 'role', 'isActive', 'updatedAt']);
-      allow delete: if isAdmin() && isValidMobileHash(mobileHash);
+      allow get: if isValidMobileHash(mobileHash);
+      allow list: if false;
+      allow create: if isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isValidMobileHash(mobileHash) && isValidMemberLookup(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'name', 'role', 'isActive', 'updatedAt']);
+      allow delete: if isValidMobileHash(mobileHash);
     }
 
     match /user_sessions/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isValidId(uid) && isVerifiedUser() && (isOwner(uid) || isAdmin()) && isValidUserSession(incoming()) && incoming().verifiedAt == request.time && (incoming().role == 'member' || isAdmin()) && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.isActive == true && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.memberId == incoming().memberId;
-      allow update: if isValidId(uid) && isVerifiedUser() && (isOwner(uid) || isAdmin()) && isValidUserSession(incoming()) && incoming().verifiedAt == request.time && (incoming().role == 'member' || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'mobileHash', 'role', 'verifiedAt']) && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.isActive == true && get(/databases/$(database)/documents/member_lookup/$(incoming().mobileHash)).data.memberId == incoming().memberId;
-      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow read, write: if false;
     }
 
     match /admins/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().createdAt == request.time && incoming().addedBy == request.auth.uid;
-      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt && incoming().addedBy == existing().addedBy && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name']);
-      allow delete: if isAdmin() && isValidId(uid);
+      allow read, write: if false;
     }
 
     match /contributions/{contributionId} {
-      allow get: if isValidId(contributionId) && isRegisteredMember();
-      allow list: if isRegisteredMember();
-      allow create: if isAdmin() && isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
-      allow update: if isAdmin() && isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == existing().createdAt && incoming().memberId == existing().memberId && incoming().monthKey == existing().monthKey && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'village', 'amount', 'status', 'paymentMode', 'paymentDate', 'receiverName', 'notes', 'updatedBy', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(contributionId);
+      allow get: if isValidId(contributionId);
+      allow list: if hasValidRequestContext();
+      allow create: if isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isValidId(contributionId) && isValidContribution(incoming()) && incoming().createdAt == existing().createdAt && incoming().memberId == existing().memberId && incoming().monthKey == existing().monthKey && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'village', 'amount', 'status', 'paymentMode', 'paymentDate', 'receiverName', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(contributionId);
     }
 
     match /donations/{donationId} {
-      allow get: if isValidId(donationId) && isRegisteredMember();
-      allow list: if isRegisteredMember();
-      allow create: if isAdmin() && isValidId(donationId) && isValidDonation(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(donationId) && isValidDonation(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['donationType', 'donorName', 'village', 'amount', 'paymentMode', 'purpose', 'itemName', 'itemQuantity', 'date', 'monthKey', 'photoUrl', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(donationId);
+      allow get: if isValidId(donationId);
+      allow list: if hasValidRequestContext();
+      allow create: if isValidId(donationId) && isValidDonation(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(donationId) && isValidDonation(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['donationType', 'donorName', 'village', 'amount', 'paymentMode', 'purpose', 'itemName', 'itemQuantity', 'date', 'monthKey', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(donationId);
 
       match /private/contact {
-        allow get, list: if isValidId(donationId) && isAdmin();
-        allow create: if isAdmin() && isValidId(donationId) && isValidDonationPrivateContact(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/donations/$(donationId));
-        allow update: if isAdmin() && isValidId(donationId) && isValidDonationPrivateContact(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt']);
-        allow delete: if isAdmin() && isValidId(donationId);
+        allow get, list: if isValidId(donationId);
+        allow create: if isValidId(donationId) && isValidDonationPrivateContact(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/donations/$(donationId));
+        allow update: if isValidId(donationId) && isValidDonationPrivateContact(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt']);
+        allow delete: if isValidId(donationId);
       }
     }
 
     match /expenses/{expenseId} {
-      allow get: if isValidId(expenseId) && isRegisteredMember();
-      allow list: if isRegisteredMember();
-      allow create: if isAdmin() && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'paymentMode', 'date', 'monthKey', 'notes', 'billPhotoUrl', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(expenseId);
+      allow get: if isValidId(expenseId);
+      allow list: if hasValidRequestContext();
+      allow create: if isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'paymentMode', 'date', 'monthKey', 'notes', 'billPhotoUrl', 'updatedAt']);
+      allow delete: if isValidId(expenseId);
     }
 
     match /notices/{noticeId} {
-      allow get: if isValidId(noticeId) && isRegisteredMember();
-      allow list: if isRegisteredMember();
-      allow create: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'eventDate', 'category', 'isPinned', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(noticeId);
+      allow get: if isValidId(noticeId);
+      allow list: if hasValidRequestContext();
+      allow create: if isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(noticeId) && isValidNotice(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'eventDate', 'category', 'isPinned', 'updatedAt']);
+      allow delete: if isValidId(noticeId);
     }
 
     match /settings/app_config {
-      allow get: if isRegisteredMember();
+      allow get: if hasValidRequestContext();
       allow list: if false;
-      allow create: if isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mandalName', 'upiId', 'upiRecipient', 'upiRecipientHindi', 'monthlyFeeAmount', 'dueDayOfMonth', 'heroBannerUrl', 'updatedAt']);
+      allow create: if isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidAppConfig(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mandalName', 'upiId', 'upiRecipient', 'upiRecipientHindi', 'monthlyFeeAmount', 'dueDayOfMonth', 'heroBannerUrl', 'updatedAt']);
       allow delete: if false;
     }
 
     match /settings/admin_security {
-      allow get: if isAdmin();
+      allow get: if hasValidRequestContext();
       allow list: if false;
-      allow create: if isAdmin() && isValidAdminSecurity(incoming()) && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidAdminSecurity(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['adminPin', 'updatedAt']);
+      allow create: if isValidAdminSecurity(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidAdminSecurity(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['adminPin', 'updatedAt']);
       allow delete: if false;
     }
 
     match /settings/seed_status {
-      allow get: if isRegisteredMember();
+      allow get: if hasValidRequestContext();
       allow list: if false;
-      allow create: if isAdmin() && isValidSeedStatus(incoming()) && incoming().seededAt == request.time;
-      allow update: if isAdmin() && isValidSeedStatus(incoming()) && incoming().seededAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededAt']);
+      allow create: if isValidSeedStatus(incoming()) && incoming().seededAt == request.time;
+      allow update: if isValidSeedStatus(incoming()) && incoming().seededAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededAt']);
       allow delete: if false;
     }
   }

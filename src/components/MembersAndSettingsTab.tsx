@@ -27,6 +27,7 @@ import {
   getTodayDDMMYYYY,
   isoToDDMMYYYY,
   makeSafeId,
+  normalizeMobile,
   sha256Hex,
 } from '../utils/helpers';
 import { ShareAppButton } from './ShareAppButton';
@@ -156,8 +157,8 @@ export const MembersAndSettingsTab: React.FC<MembersAndSettingsTabProps> = ({
   const handleSaveMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !name.trim() || !village.trim()) return;
-    const cleanMobile = mobile.replace(/\D/g, '');
-    if (cleanMobile.length !== 10) {
+    const cleanMobile = normalizeMobile(mobile);
+    if (cleanMobile.length !== 10 || !/^[0-9]{10}$/.test(cleanMobile)) {
       setMemberError('कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें।');
       return;
     }
@@ -473,10 +474,10 @@ export const MembersAndSettingsTab: React.FC<MembersAndSettingsTabProps> = ({
                     <Phone className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
+                      inputMode="tel"
+                      maxLength={16}
                       value={mobile}
-                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
+                      onChange={(e) => setMobile(e.target.value)}
                       placeholder="9826011102"
                       className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-stone-300 text-sm font-mono-num"
                       required

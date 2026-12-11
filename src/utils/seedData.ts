@@ -53,7 +53,7 @@ export async function seedInitialMandalData(adminUid: string): Promise<boolean> 
     const monthKey = getCurrentMonthKey();
     const [yyyy, mm] = monthKey.split('-');
     const sampleMembers = [
-      { id: 'mem_dhulji', name: 'धूलजी पाटीदार', village: 'नयागांव', mobile: '9826011101', role: 'admin' as const },
+      { id: 'mem_dhulji', name: 'धूलजी पाटीदार', village: 'नयागांव', mobile: '9173207775', role: 'admin' as const },
       { id: 'mem_ramesh', name: 'रमेश पाटीदार', village: 'नयागांव', mobile: '9826011102', role: 'member' as const },
       { id: 'mem_suresh', name: 'सुरेश पाटीदार', village: 'नयागांव', mobile: '9826011103', role: 'member' as const },
       { id: 'mem_mahesh', name: 'महेश पाटीदार', village: 'नयागांव', mobile: '9826011104', role: 'member' as const },
