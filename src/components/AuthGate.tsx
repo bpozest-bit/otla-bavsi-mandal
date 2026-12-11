@@ -1,8 +1,18 @@
 import React, { useState } from 'react';
-import { signInWithPopup, signOut, User } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { KeyRound, Loader2, LogOut, Phone, ShieldCheck, Smartphone, UserCheck } from 'lucide-react';
-import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  authPersistenceReady,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isInCrossOriginIframe,
+  isMobileDevice,
+  OperationType,
+} from '../firebase';
 import { UserRole } from '../types';
 import { DEFAULT_HERO_BANNER, sha256Hex } from '../utils/helpers';
 import { ensureDefaultConfigs } from '../utils/seedData';
@@ -10,6 +20,7 @@ import { ensureDefaultConfigs } from '../utils/seedData';
 interface AuthGateProps {
   firebaseUser: User | null;
   isAuthorizedAdminAccount: boolean;
+  externalError?: string | null;
   onUnlockSession: (session: {
     role: UserRole;
     memberId: string;
@@ -21,6 +32,7 @@ interface AuthGateProps {
 export const AuthGate: React.FC<AuthGateProps> = ({
   firebaseUser,
   isAuthorizedAdminAccount,
+  externalError = null,
   onUnlockSession,
 }) => {
   const [loginMode, setLoginMode] = useState<'member' | 'admin'>(
@@ -31,16 +43,53 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (forceRedirect = false) => {
     setErrorMsg(null);
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? `Google साइन-इन त्रुटि: ${err.message}` : 'साइन-इन विफल रहा।'
-      );
-    } finally {
+      await authPersistenceReady;
+      const onMobile = isMobileDevice();
+      const inIframe = isInCrossOriginIframe();
+
+      if (forceRedirect || (onMobile && !inIframe)) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+
+      try {
+        await signInWithPopup(auth, googleProvider);
+        setLoading(false);
+      } catch (popupErr: unknown) {
+        const code = (popupErr as { code?: string })?.code || '';
+        const shouldFallbackToRedirect =
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          (onMobile &&
+            (code === 'auth/popup-closed-by-user' ||
+              code === 'auth/cancelled-popup-request' ||
+              code === 'auth/internal-error'));
+
+        if (shouldFallbackToRedirect) {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
+        throw popupErr;
+      }
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setErrorMsg(
+          'यह डोमेन Firebase Authorized Domains में जुड़ा नहीं है। कृपया Firebase Console में इस डोमेन को जोड़ें।'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg('इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जांचकर पुनः प्रयास करें।');
+      } else if (code === 'auth/popup-closed-by-user') {
+        setErrorMsg('Google साइन-इन विंडो बंद हो गई। कृपया पुनः प्रयास करें या Redirect विकल्प चुनें।');
+      } else {
+        setErrorMsg(
+          err instanceof Error ? `Google साइन-इन त्रुटि: ${err.message}` : 'साइन-इन विफल रहा।'
+        );
+      }
       setLoading(false);
     }
   };
@@ -183,7 +232,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </div>
               <button
                 type="button"
-                onClick={handleGoogleSignIn}
+                onClick={() => void handleGoogleSignIn(false)}
                 disabled={loading}
                 className="w-full min-h-[48px] flex items-center justify-center gap-3 px-5 py-3 rounded-xl bg-[#B91C1C] text-white font-semibold text-sm sm:text-base hover:bg-[#991B1B] transition-colors cursor-pointer shadow-sm"
               >
@@ -193,6 +242,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   <ShieldCheck className="w-5 h-5 text-[#FACC15]" />
                 )}
                 Google से सुरक्षित साइन-इन करें
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn(true)}
+                disabled={loading}
+                className="w-full py-2 text-xs font-semibold text-[#1E3A8A] hover:text-[#172554] underline cursor-pointer"
+              >
+                मोबाइल पॉपअप नहीं खुल रहा? Redirect से साइन-इन करें
               </button>
             </div>
           ) : (
@@ -339,15 +396,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   )}
                 </form>
               )}
+            </div>
+          )}
 
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm font-medium text-[#B91C1C]"
-                >
-                  {errorMsg}
-                </div>
-              )}
+          {(errorMsg || externalError) && (
+            <div
+              role="alert"
+              className="max-w-md mx-auto p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm font-medium text-[#B91C1C]"
+            >
+              {errorMsg || externalError}
             </div>
           )}
         </div>

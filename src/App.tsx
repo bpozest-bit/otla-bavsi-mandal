@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -33,6 +33,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { StatementsTab } from './components/StatementsTab';
 import {
   auth,
+  authPersistenceReady,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   handleFirestoreError,
@@ -68,12 +69,37 @@ interface UnlockedSession {
   mobile?: string;
 }
 
+function safeReadStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [isAuthorizedAdminAccount, setIsAuthorizedAdminAccount] = useState(false);
   const [session, setSession] = useState<UnlockedSession | null>(null);
   const [checkingExistingSession, setCheckingExistingSession] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [bannerPrefill, setBannerPrefill] = useState<BannerPrefill | null>(null);
@@ -88,54 +114,132 @@ export default function App() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  // 1. Auth Readiness Gate
+  // 1. Auth Readiness Gate (with browserLocalPersistence + getRedirectResult for mobile PWA)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (!user || !user.emailVerified) {
-        setIsAuthorizedAdminAccount(false);
-        setSession(null);
-        setAuthReady(true);
-        return;
-      }
+    let active = true;
+    let unsubscribeAuth: (() => void) | undefined;
 
-      setCheckingExistingSession(true);
+    const initAuth = async () => {
+      await authPersistenceReady;
       try {
-        const isBootstrapped = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
-        let isListedAdmin = false;
-        if (!isBootstrapped) {
-          try {
-            const admSnap = await getDoc(doc(db, 'admins', user.uid));
-            isListedAdmin = admSnap.exists();
-          } catch {
-            isListedAdmin = false;
+        const redirectResult = await getRedirectResult(auth);
+        if (active && redirectResult?.user) {
+          setAuthError(null);
+        }
+      } catch (err: unknown) {
+        if (active) {
+          const code = (err as { code?: string })?.code || '';
+          if (code === 'auth/unauthorized-domain') {
+            setAuthError(
+              'यह डोमेन Firebase Authorized Domains में जुड़ा नहीं है। कृपया Firebase Console में इस डोमेन को जोड़ें।'
+            );
+          } else if (
+            code !== 'auth/popup-closed-by-user' &&
+            code !== 'auth/cancelled-popup-request'
+          ) {
+            setAuthError(
+              err instanceof Error ? `Google साइन-इन त्रुटि: ${err.message}` : 'साइन-इन विफल रहा।'
+            );
           }
         }
-        setIsAuthorizedAdminAccount(isBootstrapped || isListedAdmin);
+      }
 
-        // Restore verified member session if present
+      if (!active) return;
+
+      unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+        if (!active) return;
+        setFirebaseUser(user);
+        if (!user || !user.emailVerified) {
+          setIsAuthorizedAdminAccount(false);
+          setSession(null);
+          setAuthReady(true);
+          return;
+        }
+
+        setAuthError(null);
+        setCheckingExistingSession(true);
         try {
-          const sessSnap = await getDoc(doc(db, 'user_sessions', user.uid));
-          if (sessSnap.exists()) {
-            const sData = sessSnap.data();
-            const lookupSnap = await getDoc(doc(db, 'member_lookup', String(sData.mobileHash || '')));
-            if (lookupSnap.exists() && lookupSnap.data().isActive === true) {
-              setSession({
-                role: 'member',
-                memberId: String(lookupSnap.data().memberId),
-                memberName: String(lookupSnap.data().name),
-              });
+          const isBootstrapped = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
+          let isListedAdmin = false;
+          if (!isBootstrapped) {
+            try {
+              const admSnap = await getDoc(doc(db, 'admins', user.uid));
+              isListedAdmin = admSnap.exists();
+            } catch {
+              isListedAdmin = false;
             }
           }
-        } catch {
-          // User not yet bound to a member session
+          const authorizedAdmin = isBootstrapped || isListedAdmin;
+          if (!active) return;
+          setIsAuthorizedAdminAccount(authorizedAdmin);
+
+          const adminUnlockedFlag = safeReadStorage(`obmm_admin_unlocked_${user.uid}`) === '1';
+          if (authorizedAdmin && adminUnlockedFlag) {
+            const adminSession: UnlockedSession = {
+              role: 'admin',
+              memberId: 'admin_root',
+              memberName: user.displayName || 'मंडल एडमिन (धूलजी पाटीदार)',
+            };
+            safeWriteStorage(`obmm_session_${user.uid}`, JSON.stringify(adminSession));
+            if (active) setSession(adminSession);
+            return;
+          }
+
+          // Restore verified member session if present
+          try {
+            const sessSnap = await getDoc(doc(db, 'user_sessions', user.uid));
+            if (sessSnap.exists()) {
+              const sData = sessSnap.data();
+              const lookupSnap = await getDoc(
+                doc(db, 'member_lookup', String(sData.mobileHash || ''))
+              );
+              if (lookupSnap.exists() && lookupSnap.data().isActive === true) {
+                const memberSession: UnlockedSession = {
+                  role: 'member',
+                  memberId: String(lookupSnap.data().memberId),
+                  memberName: String(lookupSnap.data().name),
+                };
+                safeWriteStorage(`obmm_session_${user.uid}`, JSON.stringify(memberSession));
+                if (active) setSession(memberSession);
+                return;
+              } else {
+                safeRemoveStorage(`obmm_session_${user.uid}`);
+              }
+            }
+          } catch {
+            // Offline fallback when mobile PWA reloads without network
+            const cachedRaw = safeReadStorage(`obmm_session_${user.uid}`);
+            if (cachedRaw) {
+              try {
+                const parsed = JSON.parse(cachedRaw) as UnlockedSession;
+                if (
+                  parsed &&
+                  parsed.memberId &&
+                  (parsed.role === 'member' || (parsed.role === 'admin' && adminUnlockedFlag))
+                ) {
+                  if (active) setSession(parsed);
+                  return;
+                }
+              } catch {
+                // Ignore invalid cache
+              }
+            }
+          }
+        } finally {
+          if (active) {
+            setCheckingExistingSession(false);
+            setAuthReady(true);
+          }
         }
-      } finally {
-        setCheckingExistingSession(false);
-        setAuthReady(true);
-      }
-    });
-    return unsub;
+      });
+    };
+
+    void initAuth();
+
+    return () => {
+      active = false;
+      unsubscribeAuth?.();
+    };
   }, []);
 
   // 2. Real-Time Firestore Listeners (Strictly gated on authenticated & unlocked session)
@@ -250,14 +354,33 @@ export default function App() {
   }, [authReady, firebaseUser, session]);
 
   const handleLogout = async () => {
+    if (firebaseUser) {
+      safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
+      safeRemoveStorage(`obmm_session_${firebaseUser.uid}`);
+    }
     setSession(null);
     setActiveTab('dashboard');
     await signOut(auth);
   };
 
   const handleSwitchRoleLock = () => {
+    if (firebaseUser) {
+      safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
+    }
     setSession(null);
     setActiveTab('dashboard');
+  };
+
+  const handleUnlockSession = (newSession: UnlockedSession) => {
+    if (firebaseUser) {
+      safeWriteStorage(`obmm_session_${firebaseUser.uid}`, JSON.stringify(newSession));
+      if (newSession.role === 'admin') {
+        safeWriteStorage(`obmm_admin_unlocked_${firebaseUser.uid}`, '1');
+      } else {
+        safeRemoveStorage(`obmm_admin_unlocked_${firebaseUser.uid}`);
+      }
+    }
+    setSession(newSession);
   };
 
   const handleCreateThankYouBanner = (prefill: BannerPrefill) => {
@@ -282,7 +405,8 @@ export default function App() {
         <AuthGate
           firebaseUser={firebaseUser}
           isAuthorizedAdminAccount={isAuthorizedAdminAccount}
-          onUnlockSession={(newSession) => setSession(newSession)}
+          externalError={authError}
+          onUnlockSession={handleUnlockSession}
         />
         <OfflineIndicator />
       </>
