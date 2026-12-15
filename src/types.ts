@@ -111,6 +111,15 @@ export interface BannerPrefill {
   photoUrl?: string;
 }
 
+export interface ReportAutomationSettings {
+  autoSendEnabled: boolean;
+  deliveryChannel: 'whatsapp' | 'email' | 'both';
+  whatsappRecipients: string[];
+  emailRecipients: string[];
+  lastAutoSentMonthKey: string;
+  updatedAt?: Timestamp;
+}
+
 export type ActiveTab =
   | 'dashboard'
   | 'contributions'

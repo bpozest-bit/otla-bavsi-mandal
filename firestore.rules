@@ -165,6 +165,19 @@ service cloud.firestore {
         && data.seededAt is timestamp;
     }
 
+    function isValidReportAutomationSettings(data) {
+      return data.keys().hasAll(['autoSendEnabled', 'deliveryChannel', 'whatsappRecipients', 'emailRecipients', 'lastAutoSentMonthKey', 'updatedAt'])
+        && data.keys().hasOnly(['autoSendEnabled', 'deliveryChannel', 'whatsappRecipients', 'emailRecipients', 'lastAutoSentMonthKey', 'updatedAt'])
+        && data.autoSendEnabled is bool
+        && data.deliveryChannel in ['whatsapp', 'email', 'both']
+        && data.whatsappRecipients is list && data.whatsappRecipients.size() <= 20
+        && (data.whatsappRecipients.size() == 0 || (data.whatsappRecipients[0] is string && data.whatsappRecipients[0].size() <= 20))
+        && data.emailRecipients is list && data.emailRecipients.size() <= 20
+        && (data.emailRecipients.size() == 0 || (data.emailRecipients[0] is string && data.emailRecipients[0].size() <= 150))
+        && data.lastAutoSentMonthKey is string && data.lastAutoSentMonthKey.size() <= 7
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Rules
     // ---------------------------------------------------------
@@ -265,6 +278,14 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidSeedStatus(incoming()) && incoming().seededAt == request.time;
       allow update: if isValidSeedStatus(incoming()) && incoming().seededAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededAt']);
+      allow delete: if false;
+    }
+
+    match /settings/report_automation {
+      allow get: if hasValidRequestContext();
+      allow list: if false;
+      allow create: if isValidReportAutomationSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidReportAutomationSettings(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['autoSendEnabled', 'deliveryChannel', 'whatsappRecipients', 'emailRecipients', 'lastAutoSentMonthKey', 'updatedAt']);
       allow delete: if false;
     }
   }

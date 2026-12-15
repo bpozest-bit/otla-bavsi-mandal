@@ -190,6 +190,20 @@
         "seededAt": { "type": "string", "format": "date-time" }
       },
       "required": ["seeded", "seededAt"]
+    },
+    "ReportAutomationSettings": {
+      "title": "ReportAutomationSettings",
+      "description": "Monthly 201 contribution report recipient list and 1st-of-month auto-send settings",
+      "type": "object",
+      "properties": {
+        "autoSendEnabled": { "type": "boolean" },
+        "deliveryChannel": { "type": "string", "enum": ["whatsapp", "email", "both"] },
+        "whatsappRecipients": { "type": "array" },
+        "emailRecipients": { "type": "array" },
+        "lastAutoSentMonthKey": { "type": "string", "maxLength": 7 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoSendEnabled", "deliveryChannel", "whatsappRecipients", "emailRecipients", "lastAutoSentMonthKey", "updatedAt"]
     }
   },
   "firestore": {
@@ -244,6 +258,10 @@
     "/settings/seed_status": {
       "schema": { "$ref": "#/entities/SeedStatus" },
       "description": "Initialization sentinel document"
+    },
+    "/settings/report_automation": {
+      "schema": { "$ref": "#/entities/ReportAutomationSettings" },
+      "description": "Monthly 201 contribution report recipients and 1st-of-month automation settings"
     }
   }
 }

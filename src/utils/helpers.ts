@@ -69,6 +69,13 @@ export function getCurrentMonthKey(): string {
   return `${yyyy}-${mm}`;
 }
 
+export function getPreviousMonthKey(refDate = new Date()): string {
+  const prev = new Date(refDate.getFullYear(), refDate.getMonth() - 1, 1);
+  const mm = String(prev.getMonth() + 1).padStart(2, '0');
+  const yyyy = prev.getFullYear();
+  return `${yyyy}-${mm}`;
+}
+
 export function ddmmyyyyToMonthKey(ddmmyyyy: string): string {
   const parts = ddmmyyyy.split('/');
   if (parts.length !== 3) return getCurrentMonthKey();

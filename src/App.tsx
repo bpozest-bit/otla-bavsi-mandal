@@ -99,6 +99,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [bannerPrefill, setBannerPrefill] = useState<BannerPrefill | null>(null);
+  const [open201Signal, setOpen201Signal] = useState(0);
 
   // Firestore Real-Time State
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
@@ -470,6 +471,10 @@ export default function App() {
             notices={notices}
             isSeeded={isSeeded}
             onNavigate={(t) => setActiveTab(t)}
+            onOpen201Report={() => {
+              setOpen201Signal((n) => n + 1);
+              setActiveTab('statements');
+            }}
           />
         )}
 
@@ -507,11 +512,13 @@ export default function App() {
 
         {activeTab === 'statements' && (
           <StatementsTab
+            isAdmin={isAdmin}
             appConfig={appConfig}
             members={members}
             contributions={contributions}
             donations={donations}
             expenses={expenses}
+            open201Signal={open201Signal}
           />
         )}
 

@@ -1,7 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
-import { FileDown, Loader2, MessageCircle } from 'lucide-react';
+import { FileDown, Loader2, MessageCircle, Send } from 'lucide-react';
 import { AppConfig, Contribution, Donation, Expense, Member } from '../types';
 import {
   buildWhatsAppUrl,
@@ -11,26 +11,38 @@ import {
   getPaymentModeLabel,
   getRecentMonthKeys,
 } from '../utils/helpers';
+import { Monthly201ReportSection } from './Monthly201ReportSection';
 
 interface StatementsTabProps {
+  isAdmin: boolean;
   appConfig: AppConfig;
   members: Member[];
   contributions: Contribution[];
   donations: Donation[];
   expenses: Expense[];
+  open201Signal?: number;
 }
 
 export const StatementsTab: React.FC<StatementsTabProps> = ({
+  isAdmin,
   appConfig,
   members,
   contributions,
   donations,
   expenses,
+  open201Signal = 0,
 }) => {
-  const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
+  const [viewMode, setViewMode] = useState<'monthly' | 'yearly' | 'report201'>('monthly');
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthKey());
   const [selectedYear, setSelectedYear] = useState(getCurrentMonthKey().slice(0, 4));
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [sendModalSignal, setSendModalSignal] = useState(0);
+
+  useEffect(() => {
+    if (open201Signal > 0) {
+      setViewMode('report201');
+    }
+  }, [open201Signal]);
 
   const reportRef = useRef<HTMLDivElement>(null);
 
@@ -227,30 +239,45 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleDownloadPdf}
-              disabled={exportingPdf}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B91C1C] text-white text-xs sm:text-sm font-semibold hover:bg-[#991B1B] cursor-pointer whitespace-nowrap"
+              onClick={() => {
+                setViewMode('report201');
+                setSendModalSignal((n) => n + 1);
+              }}
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1E3A8A] text-white text-xs sm:text-sm font-semibold hover:bg-[#172554] cursor-pointer whitespace-nowrap shadow-xs"
             >
-              {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
-              Download PDF Statement
+              <Send className="w-4 h-4 text-[#FACC15]" />
+              Send Monthly 201 Report
             </button>
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs sm:text-sm font-semibold hover:bg-[#15803D] cursor-pointer whitespace-nowrap"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Share Summary on WhatsApp
-            </button>
+            {viewMode !== 'report201' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={exportingPdf}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B91C1C] text-white text-xs sm:text-sm font-semibold hover:bg-[#991B1B] cursor-pointer whitespace-nowrap"
+                >
+                  {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+                  Download PDF Statement
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareWhatsApp}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs sm:text-sm font-semibold hover:bg-[#15803D] cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Share Summary on WhatsApp
+                </button>
+              </>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-stone-100">
-          <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 rounded-xl">
             <button
               type="button"
               onClick={() => setViewMode('monthly')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
                 viewMode === 'monthly'
                   ? 'bg-white text-[#172554] shadow-sm'
                   : 'text-stone-600'
@@ -261,7 +288,7 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('yearly')}
-              className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
                 viewMode === 'yearly'
                   ? 'bg-white text-[#172554] shadow-sm'
                   : 'text-stone-600'
@@ -269,9 +296,20 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
             >
               वार्षिक (Yearly)
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('report201')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+                viewMode === 'report201'
+                  ? 'bg-[#B91C1C] text-white shadow-sm'
+                  : 'text-stone-600 hover:text-[#172554]'
+              }`}
+            >
+              ₹{appConfig.monthlyFeeAmount} रिपोर्ट (201 Report)
+            </button>
           </div>
 
-          {viewMode === 'monthly' ? (
+          {viewMode === 'monthly' && (
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
@@ -283,7 +321,9 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
                 </option>
               ))}
             </select>
-          ) : (
+          )}
+
+          {viewMode === 'yearly' && (
             <select
               value={selectedYear}
               onChange={(e) => setSelectedYear(e.target.value)}
@@ -299,7 +339,16 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
         </div>
       </div>
 
-      {/* Printable / PDF Exportable Statement Surface (explicit hex colors) */}
+      {viewMode === 'report201' ? (
+        <Monthly201ReportSection
+          isAdmin={isAdmin}
+          appConfig={appConfig}
+          members={members}
+          contributions={contributions}
+          openSendModalSignal={sendModalSignal}
+        />
+      ) : (
+      /* Printable / PDF Exportable Statement Surface (explicit hex colors) */
       <div
         ref={reportRef}
         style={{ backgroundColor: '#FFFFFF', borderColor: '#D4AF37', color: '#1C1917' }}
@@ -439,6 +488,7 @@ export const StatementsTab: React.FC<StatementsTabProps> = ({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

@@ -17,6 +17,7 @@ import {
   Loader2,
   Pin,
   Plus,
+  Send,
   Smartphone,
   Trash2,
   Wallet,
@@ -39,6 +40,7 @@ interface DashboardTabProps {
   notices: Notice[];
   isSeeded: boolean;
   onNavigate: (tab: 'contributions' | 'donations' | 'expenses' | 'banner' | 'statements' | 'members') => void;
+  onOpen201Report?: () => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -52,6 +54,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   notices,
   isSeeded,
   onNavigate,
+  onOpen201Report,
 }) => {
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -201,13 +204,25 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* 2. Three Real-Time Financial Balance Cards */}
       <section aria-label="लाइव फंड बैलेंस">
-        <div className="flex items-baseline justify-between mb-3">
-          <h2 className="text-lg sm:text-xl font-bold text-[#172554]">
-            मंडल लाइव कोष विवरण
-          </h2>
-          <span className="text-xs text-stone-500">
-            कुल आवक {formatINR(totalMoneyIn)} · कुल खर्च {formatINR(totalExpenses)}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-[#172554]">
+              मंडल लाइव कोष विवरण
+            </h2>
+            <span className="text-xs text-stone-500">
+              कुल आवक {formatINR(totalMoneyIn)} · कुल खर्च {formatINR(totalExpenses)}
+            </span>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => (onOpen201Report ? onOpen201Report() : onNavigate('statements'))}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1E3A8A] text-white text-xs font-semibold hover:bg-[#172554] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Send className="w-3.5 h-3.5 text-[#FACC15]" />
+              Send Monthly 201 Report
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
